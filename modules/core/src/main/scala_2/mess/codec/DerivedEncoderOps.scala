@@ -14,10 +14,14 @@ private[codec] trait DerivedEncoderOps {
   @inline final def encodeLabelledHListInternal[K <: Symbol, H, T <: HList](
     witK: Witness.Aux[K],
     encodeK: Encoder[K],
-    encodeH: Encoder[H],
+    encodeH: => Encoder[H],
     encodeT: DerivedEncoder[T]
-  ): DerivedEncoder[FieldType[K, H] :: T] =
-    a => encodeT.applyToMap(a.tail) + (encodeK(witK.value) -> encodeH(a.head))
+  ): DerivedEncoder[FieldType[K, H] :: T] = {
+    // See DerivedDecoderOps.decodeLabelledHListInternal for why this is lazy.
+    lazy val encodeH0 = encodeH
+    val key           = encodeK(witK.value)
+    a => encodeT.applyToMap(a.tail) + (key -> encodeH0(a.head))
+  }
 
   @inline final def encodeLabelledCConsInternal[K <: Symbol, L, R <: Coproduct](
     witK: Witness.Aux[K],

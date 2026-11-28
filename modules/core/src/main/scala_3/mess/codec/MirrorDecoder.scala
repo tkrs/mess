@@ -2,6 +2,7 @@ package mess.codec
 
 import mess.Fmt
 
+import scala.annotation.tailrec
 import scala.compiletime.constValue
 import scala.compiletime.erasedValue
 import scala.compiletime.summonFrom
@@ -40,7 +41,7 @@ private[codec] trait MirrorDecoder:
             val k =
               if (!it.hasNext) None
               else
-                val k0 = it.next
+                val k0 = it.next()
                 if (it.hasNext)
                   None
                 else
@@ -62,32 +63,23 @@ private[codec] trait MirrorDecoder:
     new Decoder[T]:
       def apply(m: Fmt): Either[DecodingFailure, T] =
         m match
-          case v: Fmt.MMap =>
-            val it = v.iterator
+          case obj: Fmt.MMap =>
+            val labels = names
+            val decs   = decoders
+            val acc    = Array.ofDim[Any](labels.length)
 
-            def loop(acc: Array[Any]): Either[DecodingFailure, T] =
-              if (!it.hasNext)
-                try Right(p.fromProduct(Tuple.fromArray(acc)))
-                catch
-                  case e: ClassCastException =>
-                    throw new Exception(s"${acc.toList}", e)
+            @tailrec def loop(i: Int): Either[DecodingFailure, T] =
+              if (i >= labels.length) Right(p.fromProduct(Tuple.fromArray(acc)))
               else
-                val (k, v) = it.next
+                val v = obj.get(Fmt.fromString(labels(i))).getOrElse(Fmt.MNil)
+                decs(i)(v) match
+                  case Right(a) =>
+                    acc(i) = a
+                    loop(i + 1)
+                  case Left(e) =>
+                    Left(e)
 
-                k match
-                  case k: Fmt.MString =>
-                    val ord    = names.indexOf(k.value)
-                    val decode = decoders(ord)
-                    decode(v) match
-                      case Right(v) =>
-                        acc(ord) = v
-                        loop(acc)
-                      case l =>
-                        l.asInstanceOf[Either[DecodingFailure, T]]
-                  case _ =>
-                    Left(TypeMismatchError("Product", m))
-
-            loop(Array.ofDim[Any](names.size))
+            loop(0)
           case _ =>
             Left(TypeMismatchError("Product", m))
 

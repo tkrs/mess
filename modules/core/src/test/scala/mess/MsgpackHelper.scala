@@ -2,14 +2,14 @@ package mess
 
 import mess.codec.Decoder
 import mess.codec.Encoder
-import munit.FunSuite
+import munit.ScalaCheckSuite
 import org.msgpack.core.MessageBufferPacker
 import org.msgpack.core.MessagePack
 import org.scalacheck.Arbitrary
 import org.scalacheck.Prop
 import org.scalacheck.Shrink
 
-trait MsgpackHelper extends FunSuite {
+trait MsgpackHelper extends ScalaCheckSuite {
 
   var packer: MessageBufferPacker = _
 
@@ -19,7 +19,12 @@ trait MsgpackHelper extends FunSuite {
   override def afterEach(context: AfterEach): Unit =
     packer.close()
 
-  def roundTrip[A: Arbitrary: Shrink](implicit encode: Encoder[A], decode: Decoder[A]) =
+  def roundTrip[A: Arbitrary: Shrink](implicit encode: Encoder[A], decode: Decoder[A]): Prop =
+    roundTripWith[A](_ == _)
+
+  def roundTripWith[A: Arbitrary: Shrink](
+    eq: (A, A) => Boolean
+  )(implicit encode: Encoder[A], decode: Decoder[A]): Prop =
     Prop.forAll { (a: A) =>
       val ast = encode(a)
       ast.pack(packer)
@@ -27,7 +32,7 @@ trait MsgpackHelper extends FunSuite {
       val unpacker = MessagePack.DEFAULT_UNPACKER_CONFIG.newUnpacker(bytes)
       val actual   = decode(Fmt.unpack(unpacker)).toTry.get
       packer.clear()
-      actual == a
+      eq(actual, a)
     }
 
 }

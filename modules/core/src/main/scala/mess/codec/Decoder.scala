@@ -60,29 +60,48 @@ private[codec] trait Decoder1 {
     case m                 => Left(TypeMismatchError("Array[Byte]", m))
   }
 
-  implicit val decodeByte: Decoder[Byte] = {
-    case a: Fmt.MNumber => Right(a.asByte)
-    case m              => Left(TypeMismatchError("Byte", m))
+  /** Decodes an integral value, failing instead of silently truncating when the source does not fit in `[min, max]` or
+    * is not a whole number.
+    */
+  private def decodeIntegral[A](name: String, min: Long, max: Long)(f: Long => A): Decoder[A] = {
+    def fromLong(x: Long, m: Fmt): Either[DecodingFailure, A] =
+      if (min <= x && x <= max) Right(f(x)) else Left(TypeMismatchError(name, m))
+
+    def fromDouble(x: Double, m: Fmt): Either[DecodingFailure, A] =
+      // `max.toDouble + 1.0` is exact for Byte/Short/Int and rounds to 2^63 for Long, so `<` is the right bound.
+      if (x.isWhole && min.toDouble <= x && x < max.toDouble + 1.0) Right(f(x.toLong))
+      else Left(TypeMismatchError(name, m))
+
+    {
+      case m @ Fmt.MByte(x)   => fromLong(x.toLong, m)
+      case m @ Fmt.MShort(x)  => fromLong(x.toLong, m)
+      case m @ Fmt.MInt(x)    => fromLong(x.toLong, m)
+      case m @ Fmt.MLong(x)   => fromLong(x, m)
+      case m @ Fmt.MBigInt(x) => if (x.isValidLong) fromLong(x.toLong, m) else Left(TypeMismatchError(name, m))
+      case m @ Fmt.MFloat(x)  => fromDouble(x.toDouble, m)
+      case m @ Fmt.MDouble(x) => fromDouble(x, m)
+      case m                  => Left(TypeMismatchError(name, m))
+    }
   }
 
-  implicit val decodeShort: Decoder[Short] = {
-    case a: Fmt.MNumber => Right(a.asShort)
-    case m              => Left(TypeMismatchError("Short", m))
-  }
+  implicit val decodeByte: Decoder[Byte] =
+    decodeIntegral("Byte", Byte.MinValue.toLong, Byte.MaxValue.toLong)(_.toByte)
 
-  implicit val decodeInt: Decoder[Int] = {
-    case a: Fmt.MNumber => Right(a.asInt)
-    case m              => Left(TypeMismatchError("Int", m))
-  }
+  implicit val decodeShort: Decoder[Short] =
+    decodeIntegral("Short", Short.MinValue.toLong, Short.MaxValue.toLong)(_.toShort)
 
-  implicit val decodeLong: Decoder[Long] = {
-    case a: Fmt.MNumber => Right(a.asLong)
-    case m              => Left(TypeMismatchError("Long", m))
-  }
+  implicit val decodeInt: Decoder[Int] =
+    decodeIntegral("Int", Int.MinValue.toLong, Int.MaxValue.toLong)(_.toInt)
+
+  implicit val decodeLong: Decoder[Long] =
+    decodeIntegral("Long", Long.MinValue, Long.MaxValue)(identity)
 
   implicit val decodeBigInt: Decoder[BigInt] = {
-    case a: Fmt.MNumber => Right(a.asBigInt)
-    case m              => Left(TypeMismatchError("BigInt", m))
+    case Fmt.MBigInt(x)                   => Right(x)
+    case m @ Fmt.MFloat(x) if !x.isWhole  => Left(TypeMismatchError("BigInt", m))
+    case m @ Fmt.MDouble(x) if !x.isWhole => Left(TypeMismatchError("BigInt", m))
+    case a: Fmt.MNumber                   => Right(a.asBigInt)
+    case m                                => Left(TypeMismatchError("BigInt", m))
   }
 
   implicit val decodeDouble: Decoder[Double] = {
@@ -130,7 +149,7 @@ private[codec] trait Decoder1 {
           case Left(e)  => Left(e)
         }
 
-  @inline private def decodeContainer[C[_], A](implicit
+  @inline private def decodeContainer[C[_], A](name: String)(implicit
     decodeA: Decoder[A],
     factoryA: Factory[A, C[A]]
   ): Decoder[C[A]] =
@@ -148,18 +167,18 @@ private[codec] trait Decoder1 {
       else
         m match {
           case a: Fmt.MArray => loop(a.iterator, factoryA.newBuilder)
-          case _             => Left(TypeMismatchError(s"C[A]", m))
+          case _             => Left(TypeMismatchError(name, m))
         }
     }
 
-  implicit def decodeSeq[A: Decoder]: Decoder[Seq[A]]            = decodeContainer[Seq, A]
-  implicit def decodeISeq[A: Decoder]: Decoder[immutable.Seq[A]] = decodeContainer[immutable.Seq, A]
+  implicit def decodeSeq[A: Decoder]: Decoder[Seq[A]]            = decodeContainer[Seq, A]("Seq")
+  implicit def decodeISeq[A: Decoder]: Decoder[immutable.Seq[A]] = decodeContainer[immutable.Seq, A]("immutable.Seq")
 
-  implicit def decodeSet[A: Decoder]: Decoder[Set[A]] = decodeContainer[Set, A]
+  implicit def decodeSet[A: Decoder]: Decoder[Set[A]] = decodeContainer[Set, A]("Set")
 
-  implicit def decodeList[A: Decoder]: Decoder[List[A]] = decodeContainer[List, A]
+  implicit def decodeList[A: Decoder]: Decoder[List[A]] = decodeContainer[List, A]("List")
 
-  implicit def decodeVector[A: Decoder]: Decoder[Vector[A]] = decodeContainer[Vector, A]
+  implicit def decodeVector[A: Decoder]: Decoder[Vector[A]] = decodeContainer[Vector, A]("Vector")
 
   implicit def decodeMap[K, V](implicit
     decodeK: Decoder[K],
@@ -189,7 +208,7 @@ private[codec] trait Decoder1 {
       else
         m match {
           case m: Fmt.MMap => loop(m.iterator, factoryKV.newBuilder)
-          case _           => Left(TypeMismatchError(s"M[K, V]", m))
+          case _           => Left(TypeMismatchError("Map", m))
         }
     }
 }

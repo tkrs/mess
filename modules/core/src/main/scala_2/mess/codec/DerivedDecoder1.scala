@@ -15,7 +15,7 @@ private[codec] trait DerivedDecoder2 extends DerivedDecoder3 { self: DerivedDeco
 
   implicit final def decodeLabelledHList[K <: Symbol, H, T <: HList](implicit
     witK: Witness.Aux[K],
-    decodeH: Decoder[H],
+    decodeH: => Decoder[H],
     decodeT: => DerivedDecoder[T]
   ): DerivedDecoder[FieldType[K, H] :: T] = self.decodeLabelledHListInternal(witK, decodeH, decodeT)
 }

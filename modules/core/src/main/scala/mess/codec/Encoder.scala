@@ -73,20 +73,14 @@ private[codec] trait Encoder1 {
     if (!rem.hasNext) acc.result()
     else buildVector(rem, acc += A(rem.next()))
 
-  implicit final def encodeSeq[A: Encoder]: Encoder.AsArray[Seq[A]] =
+  private def encodeIterable[C <: Iterable[A], A: Encoder]: Encoder.AsArray[C] =
     a => Fmt.MArray(buildVector(a.iterator, Vector.newBuilder))
 
-  implicit final def encodeISeq[A: Encoder]: Encoder.AsArray[immutable.Seq[A]] =
-    a => Fmt.MArray(buildVector(a.iterator, Vector.newBuilder))
-
-  implicit final def encodeSet[A: Encoder]: Encoder.AsArray[Set[A]] =
-    a => Fmt.MArray(buildVector(a.iterator, Vector.newBuilder))
-
-  implicit final def encodeList[A: Encoder]: Encoder.AsArray[List[A]] =
-    a => Fmt.MArray(buildVector(a.iterator, Vector.newBuilder))
-
-  implicit final def encodeVector[A: Encoder]: Encoder.AsArray[Vector[A]] =
-    a => Fmt.MArray(buildVector(a.iterator, Vector.newBuilder))
+  implicit final def encodeSeq[A: Encoder]: Encoder.AsArray[Seq[A]]            = encodeIterable[Seq[A], A]
+  implicit final def encodeISeq[A: Encoder]: Encoder.AsArray[immutable.Seq[A]] = encodeIterable[immutable.Seq[A], A]
+  implicit final def encodeSet[A: Encoder]: Encoder.AsArray[Set[A]]            = encodeIterable[Set[A], A]
+  implicit final def encodeList[A: Encoder]: Encoder.AsArray[List[A]]          = encodeIterable[List[A], A]
+  implicit final def encodeVector[A: Encoder]: Encoder.AsArray[Vector[A]]      = encodeIterable[Vector[A], A]
 
   @tailrec private def buildMap[K, V](it: Iterator[(K, V)], acc: mutable.Builder[(Fmt, Fmt), Map[Fmt, Fmt]])(implicit
     encodeK: Encoder[K],

@@ -4,6 +4,7 @@ import java.math.BigInteger
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets.UTF_8
 import java.time.Instant
+import java.util.Arrays
 
 import org.msgpack.core.MessageFormat as MF
 import org.msgpack.core.MessagePack
@@ -22,10 +23,19 @@ sealed trait Fmt extends Serializable {
 }
 
 object Fmt {
+
+  /** Represents the absence of a value (e.g. an empty input).
+    *
+    * Packing it at the top level writes nothing, but as an element of a container it is written as nil so that the
+    * container header and its payload stay consistent.
+    */
   case object MUnit extends Fmt {
     def isNil: Boolean                    = false
     def pack(buffer: MessagePacker): Unit = ()
   }
+
+  private def packElement(fmt: Fmt, buffer: MessagePacker): Unit =
+    if (fmt eq MUnit) buffer.packNil() else fmt.pack(buffer)
 
   case object MNil extends Fmt {
     def isNil: Boolean = true
@@ -163,6 +173,13 @@ object Fmt {
       buffer.packBinaryHeader(a.length)
       buffer.writePayload(a)
     }
+
+    override def equals(other: Any): Boolean = other match {
+      case that: MBin => Arrays.equals(value, that.value)
+      case _          => false
+    }
+
+    override def hashCode(): Int = Arrays.hashCode(value)
   }
 
   final case class MTimestamp(timestamp: Instant) extends Fmt {
@@ -173,12 +190,25 @@ object Fmt {
   }
 
   final case class MExtension(typ: Byte, size: Int, value: Array[Byte]) extends Fmt {
+    require(size == value.length, s"size ($size) must be equal to the length of value (${value.length})")
+
     def isNil: Boolean = false
 
     def pack(buffer: MessagePacker): Unit = {
-      buffer.packExtensionTypeHeader(typ, size)
+      buffer.packExtensionTypeHeader(typ, value.length)
       buffer.writePayload(value)
     }
+
+    override def equals(other: Any): Boolean = other match {
+      case that: MExtension => typ == that.typ && Arrays.equals(value, that.value)
+      case _                => false
+    }
+
+    override def hashCode(): Int = 31 * typ.toInt + Arrays.hashCode(value)
+  }
+
+  object MExtension {
+    def apply(typ: Byte, value: Array[Byte]): MExtension = MExtension(typ, value.length, value)
   }
 
   sealed trait Container[A] extends Fmt {
@@ -210,9 +240,6 @@ object Fmt {
     def fromSeq(entries: Seq[(Fmt, Fmt)]): MMap =
       Impl(entries.toMap)
 
-    private[mess] def newBuilder: MMap =
-      BuilderImpl(Map.newBuilder)
-
     final private case class Impl(value: immutable.Map[Fmt, Fmt]) extends MMap {
       def apply(key: Fmt): Fmt       = value(key)
       def isEmpty: Boolean           = value.isEmpty
@@ -220,72 +247,26 @@ object Fmt {
       def +(entry: (Fmt, Fmt)): MMap = Impl(value + entry)
 
       def ++(other: MMap): MMap =
-        if (other.isEmpty) this else Impl(other.value ++ value)
+        if (other.isEmpty) this else Impl(value ++ other.value)
 
       def map(f: ((Fmt, Fmt)) => (Fmt, Fmt)): MMap =
         if (value.isEmpty) this else Impl(value.map(f))
-
-      def foreach(f: ((Fmt, Fmt)) => Unit): Unit =
-        value.foreach(f)
 
       def flatMap(f: ((Fmt, Fmt)) => MMap): MMap = {
         val it                           = value.iterator
         @tailrec def go(acc: MMap): MMap =
           if (!it.hasNext) acc else go(acc ++ f(it.next()))
-        if (value.isEmpty) this else go(MMap(immutable.Map.empty))
+        if (value.isEmpty) this else go(MMap.empty)
       }
+
       def iterator: Iterator[(Fmt, Fmt)] = value.iterator
 
       def pack(acc: MessagePacker): Unit = {
         val a = value
         acc.packMapHeader(a.size)
         a.foreach { case (k, v) =>
-          k.pack(acc)
-          v.pack(acc)
-        }
-      }
-    }
-
-    final private case class BuilderImpl(private val underlying: mutable.Builder[(Fmt, Fmt), Map[Fmt, Fmt]])
-        extends MMap {
-      override lazy val value: Map[Fmt, Fmt] = underlying.result()
-
-      def apply(key: Fmt): Fmt       = value(key)
-      def isEmpty: Boolean           = value.isEmpty
-      def get(key: Fmt): Option[Fmt] = value.get(key)
-
-      def +(entry: (Fmt, Fmt)): MMap = {
-        underlying += entry
-        this
-      }
-
-      def ++(other: MMap): MMap =
-        if (other.isEmpty) this
-        else {
-          underlying ++= other.value
-          this
-        }
-
-      def map(f: ((Fmt, Fmt)) => (Fmt, Fmt)): MMap =
-        if (value.isEmpty) this else Impl(value.map(f))
-
-      def foreach(f: ((Fmt, Fmt)) => Unit): Unit =
-        value.foreach(f)
-
-      def flatMap(f: ((Fmt, Fmt)) => MMap): MMap = {
-        val it                           = value.iterator
-        @tailrec def go(acc: MMap): MMap =
-          if (!it.hasNext) acc else go(acc ++ f(it.next()))
-        if (value.isEmpty) this else go(MMap(immutable.Map.empty))
-      }
-      def iterator: Iterator[(Fmt, Fmt)] = value.iterator
-
-      def pack(acc: MessagePacker): Unit = {
-        val a = value
-        acc.packMapHeader(a.size)
-        a.foreach { case (k, v) =>
-          k.pack(acc)
-          v.pack(acc)
+          packElement(k, acc)
+          packElement(v, acc)
         }
       }
     }
@@ -316,7 +297,7 @@ object Fmt {
       def isEmpty: Boolean     = value.isEmpty
 
       def get(key: Int): Option[Fmt] =
-        if (value.size >= key || 0 > key) None else Some(value(key))
+        if (key < 0 || key >= value.size) None else Some(value(key))
 
       def +(entry: Fmt): MArray =
         MArray(value :+ entry)
@@ -327,29 +308,20 @@ object Fmt {
       def map(f: Fmt => Fmt): MArray =
         if (value.isEmpty) this else MArray(value.map(f))
 
-      def foreach(f: Fmt => Unit): Unit =
-        value.foreach(f)
-
       def flatMap(f: Fmt => MArray): MArray = {
         val it                               = value.iterator
         @tailrec def go(acc: MArray): MArray =
           if (!it.hasNext) acc else go(acc ++ f(it.next()))
-        if (value.isEmpty) this else go(MArray(Vector.empty))
+        if (value.isEmpty) this else go(MArray.empty)
       }
 
       def iterator: Iterator[Fmt] =
         value.iterator
 
-      def :+(elem: Fmt): MArray =
-        MArray(value.:+(elem))
-
-      def +:(elem: Fmt): MArray =
-        MArray(value.+:(elem))
-
       def pack(acc: MessagePacker): Unit = {
         val a = value
         acc.packArrayHeader(a.size)
-        a.foreach(_.pack(acc))
+        a.foreach(packElement(_, acc))
       }
       def size: Int = value.size
     }
@@ -438,7 +410,7 @@ object Fmt {
           Fmt.MBin(buffer.readPayload(size))
         case MF.EXT8 | MF.EXT16 | MF.EXT32 | MF.FIXEXT1 | MF.FIXEXT2 | MF.FIXEXT4 | MF.FIXEXT8 | MF.FIXEXT16 =>
           val ext = buffer.unpackExtensionTypeHeader()
-          if (ext.isTimestampType()) MTimestamp(buffer.unpackTimestamp())
+          if (ext.isTimestampType()) MTimestamp(buffer.unpackTimestamp(ext))
           else {
             val bytes = Array.ofDim[Byte](ext.getLength)
             buffer.readPayload(bytes)
@@ -448,24 +420,27 @@ object Fmt {
           sys.error("cannot unpack format: NEVER USED")
       }
 
-  def nil: Fmt                                                 = MNil
-  def unit: Fmt                                                = MUnit
-  def fromBoolean(value: Boolean): Fmt                         = MBool(value)
-  def fromByte(value: Byte): Fmt                               = MByte(value)
-  def fromShort(value: Short): Fmt                             = MShort(value)
-  def fromInt(value: Int): Fmt                                 = MInt(value)
-  def fromLong(value: Long): Fmt                               = MLong(value)
-  def fromBigInt(value: BigInt): Fmt                           = MBigInt(value)
-  def fromFloat(value: Float): Fmt                             = MFloat(value)
-  def fromDouble(value: Double): Fmt                           = MDouble(value)
-  def fromString(value: String): Fmt                           = MString(value)
-  def fromMap(value: immutable.Map[Fmt, Fmt]): Fmt             = MMap(value)
-  def fromEntries(value: (Fmt, Fmt)*): Fmt                     = MMap.fromSeq(value)
-  def fromVector(value: Vector[Fmt]): Fmt                      = MArray(value)
-  def fromLsit(value: List[Fmt]): Fmt                          = MArray(value.toVector)
+  def nil: Fmt                                     = MNil
+  def unit: Fmt                                    = MUnit
+  def fromBoolean(value: Boolean): Fmt             = MBool(value)
+  def fromByte(value: Byte): Fmt                   = MByte(value)
+  def fromShort(value: Short): Fmt                 = MShort(value)
+  def fromInt(value: Int): Fmt                     = MInt(value)
+  def fromLong(value: Long): Fmt                   = MLong(value)
+  def fromBigInt(value: BigInt): Fmt               = MBigInt(value)
+  def fromFloat(value: Float): Fmt                 = MFloat(value)
+  def fromDouble(value: Double): Fmt               = MDouble(value)
+  def fromString(value: String): Fmt               = MString(value)
+  def fromMap(value: immutable.Map[Fmt, Fmt]): Fmt = MMap(value)
+  def fromEntries(value: (Fmt, Fmt)*): Fmt         = MMap.fromSeq(value)
+  def fromVector(value: Vector[Fmt]): Fmt          = MArray(value)
+  def fromList(value: List[Fmt]): Fmt              = MArray(value.toVector)
+  @deprecated("Use fromList instead", "1.1.0")
+  def fromLsit(value: List[Fmt]): Fmt                          = fromList(value)
   def fromSeq(value: Seq[Fmt]): Fmt                            = MArray(value.toVector)
   def fromValues(value: Fmt*): Fmt                             = MArray(value.toVector)
   def fromBytes(value: Array[Byte]): Fmt                       = MBin(value)
   def fromInstant(value: Instant): Fmt                         = MTimestamp(value)
   def extension(typ: Byte, size: Int, bytes: Array[Byte]): Fmt = MExtension(typ, size, bytes)
+  def extension(typ: Byte, bytes: Array[Byte]): Fmt            = MExtension(typ, bytes)
 }

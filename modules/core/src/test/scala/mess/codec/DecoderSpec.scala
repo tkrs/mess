@@ -189,7 +189,7 @@ class DecoderSpec extends MsgpackHelper {
   )
   test("Decoder[Seq[A]] failure") {
     val msg = Fmt.fromString("")
-    assertEquals(decode[Seq[Int]](msg), Left(TypeMismatchError("C[A]", msg)))
+    assertEquals(decode[Seq[Int]](msg), Left(TypeMismatchError("Seq", msg)))
   }
   check("Decoder[immutable.Seq[A]]",
         Seq(
@@ -199,7 +199,7 @@ class DecoderSpec extends MsgpackHelper {
   )
   test("Decoder[immutable.Seq[A]] failure") {
     val msg = Fmt.fromString("")
-    assertEquals(decode[immutable.Seq[Int]](msg), Left(TypeMismatchError("C[A]", msg)))
+    assertEquals(decode[immutable.Seq[Int]](msg), Left(TypeMismatchError("immutable.Seq", msg)))
   }
   check("Decoder[Tuple2[A]]",
         Seq(
@@ -234,7 +234,7 @@ class DecoderSpec extends MsgpackHelper {
   )
   test("Decoder[Map[A, B]] failure") {
     val msg = Fmt.fromString("")
-    assertEquals(decode[Map[Int, Int]](msg), Left(TypeMismatchError("M[K, V]", msg)))
+    assertEquals(decode[Map[Int, Int]](msg), Left(TypeMismatchError("Map", msg)))
   }
   check(
     "Decoder[Map[A, Bar]]",
@@ -307,5 +307,46 @@ class DecoderSpec extends MsgpackHelper {
       .flatMap(a => Decoder.lift(a.toInt))
       .flatMap(a => Decoder.liftF(Right(a.toDouble)))
     assertEquals(decode(Fmt.MString("30")), Right(30.0))
+  }
+
+  test("Decoder[integral] fails instead of truncating out-of-range values") {
+    val cases = Seq[(String, Fmt, Either[Throwable, Any])](
+      ("Byte", Fmt.fromInt(128), decode[Byte](Fmt.fromInt(128))),
+      ("Byte", Fmt.fromInt(-129), decode[Byte](Fmt.fromInt(-129))),
+      ("Short", Fmt.fromInt(32768), decode[Short](Fmt.fromInt(32768))),
+      ("Int", Fmt.fromLong(2147483648L), decode[Int](Fmt.fromLong(2147483648L))),
+      ("Long", Fmt.fromBigInt(BigInt(2).pow(63)), decode[Long](Fmt.fromBigInt(BigInt(2).pow(63)))),
+      ("Int", Fmt.fromDouble(1.5), decode[Int](Fmt.fromDouble(1.5))),
+      ("Long", Fmt.fromDouble(Double.NaN), decode[Long](Fmt.fromDouble(Double.NaN))),
+      ("Long", Fmt.fromDouble(9.223372036854775807e18), decode[Long](Fmt.fromDouble(9.223372036854775807e18))),
+      ("BigInt", Fmt.fromFloat(Float.PositiveInfinity), decode[BigInt](Fmt.fromFloat(Float.PositiveInfinity)))
+    )
+    for ((name, msg, actual) <- cases)
+      actual match {
+        // Compare via toString because MDouble(NaN) is not equal to itself.
+        case Left(TypeMismatchError(to, from)) =>
+          assertEquals(to, name)
+          assertEquals(from.toString, msg.toString)
+        case other => fail(s"expected TypeMismatchError($name, $msg) but got $other")
+      }
+  }
+
+  test("Decoder[integral] accepts whole floating point values within range") {
+    assertEquals(decode[Int](Fmt.fromDouble(42.0)), Right(42))
+    assertEquals(decode[Byte](Fmt.fromFloat(-128.0f)), Right(Byte.MinValue))
+    assertEquals(decode[Long](Fmt.fromDouble(-9.223372036854775808e18)), Right(Long.MinValue))
+    assertEquals(decode[BigInt](Fmt.fromDouble(1e20)), Right(BigInt("100000000000000000000")))
+  }
+
+  test("derived Decoder ignores unknown fields and treats missing fields as nil") {
+    val withExtra = Fmt.fromEntries(
+      Fmt.fromString("byte")    -> Fmt.fromInt(1),
+      Fmt.fromString("unknown") -> Fmt.fromString("x")
+    )
+    assertEquals(decode[Qux](withExtra), Right(Qux(Some(1))))
+    assertEquals(decode[Qux](Fmt.fromEntries()), Right(Qux(None)))
+
+    val missing = Fmt.fromEntries()
+    assertEquals(decode[Bar](missing), Left(TypeMismatchError("Double", Fmt.nil)))
   }
 }

@@ -3,7 +3,6 @@ package com.github.tkrs
 import mess.*
 import mess.codec.Decoder
 import mess.codec.Encoder
-import mess.codec.semiauto.*
 import org.scalacheck.Arbitrary
 import org.scalacheck.Gen
 
@@ -21,7 +20,7 @@ class CodecCheckerAdt extends MsgpackHelper:
     )
   )
 
-  test("ADT"):
+  property("ADT"):
     roundTrip[Z]
 
   enum K derives Decoder, Encoder.AsMap:
@@ -35,5 +34,5 @@ class CodecCheckerAdt extends MsgpackHelper:
     )
   )
 
-  test("Enum"):
-    roundTrip[Z]
+  property("Enum"):
+    roundTrip[K]

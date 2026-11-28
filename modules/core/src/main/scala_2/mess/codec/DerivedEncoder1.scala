@@ -13,12 +13,12 @@ private[codec] trait DerivedEncoder1 extends DerivedEncoder2 { self: DerivedEnco
 
 private[codec] trait DerivedEncoder2 extends DerivedEncoder3 { self: DerivedEncoderOps =>
   implicit final val encodeHNil: DerivedEncoder[HNil] =
-    _ => Fmt.MMap.newBuilder
+    _ => Fmt.MMap.empty
 
   implicit final def encodeLabelledHList[K <: Symbol, H, T <: HList](implicit
     witK: Witness.Aux[K],
     encodeK: Encoder[K],
-    encodeH: Encoder[H],
+    encodeH: => Encoder[H],
     encodeT: => DerivedEncoder[T]
   ): DerivedEncoder[FieldType[K, H] :: T] = encodeLabelledHListInternal(witK, encodeK, encodeH, encodeT)
 }

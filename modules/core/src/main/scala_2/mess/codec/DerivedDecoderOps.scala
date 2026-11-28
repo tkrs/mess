@@ -16,20 +16,27 @@ private[codec] trait DerivedDecoderOps {
 
   @inline final def decodeLabelledHListInternal[K <: Symbol, H, T <: HList](
     witK: Witness.Aux[K],
-    decodeH: Decoder[H],
+    decodeH: => Decoder[H],
     decodeT: DerivedDecoder[T]
   ): DerivedDecoder[FieldType[K, H] :: T] = {
-    case m @ (a: Fmt.MMap) =>
-      decodeT(m) match {
-        case Right(t) =>
-          val v = a.get(Fmt.MString(witK.value.name)).getOrElse(Fmt.MNil)
-          decodeH(v) match {
-            case Right(h) => Right(field[K](h) :: t)
-            case Left(e)  => Left(e)
-          }
-        case Left(e) => Left(e)
-      }
-    case m => Left(TypeMismatchError("Product", m))
+    // Resolved lazily so that recursive instances (e.g. `implicit val d: Decoder[A] = derivedDecoder[A]` where `A`
+    // refers to itself) do not capture an uninitialized (null) instance.
+    lazy val decodeH0 = decodeH
+    val key           = Fmt.fromString(witK.value.name)
+
+    {
+      case m @ (a: Fmt.MMap) =>
+        decodeT(m) match {
+          case Right(t) =>
+            val v = a.get(key).getOrElse(Fmt.MNil)
+            decodeH0(v) match {
+              case Right(h) => Right(field[K](h) :: t)
+              case Left(e)  => Left(e)
+            }
+          case Left(e) => Left(e)
+        }
+      case m => Left(TypeMismatchError("Product", m))
+    }
   }
 
   @inline final def decodeLabelledCoproductInternal[K <: Symbol, L, R <: Coproduct](implicit

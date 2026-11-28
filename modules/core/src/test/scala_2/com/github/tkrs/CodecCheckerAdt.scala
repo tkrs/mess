@@ -28,7 +28,7 @@ class CodecCheckerAdt extends MsgpackHelper {
     )
   )
 
-  test("ADT") {
+  property("ADT") {
     import mess.codec.auto._
     roundTrip[Z]
   }

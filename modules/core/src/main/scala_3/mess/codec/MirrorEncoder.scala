@@ -5,7 +5,6 @@ import mess.Fmt
 import scala.compiletime.constValue
 import scala.compiletime.erasedValue
 import scala.compiletime.summonFrom
-import scala.compiletime.summonInline
 import scala.deriving.*
 
 private[codec] trait MirrorEncoder:
@@ -31,13 +30,13 @@ private[codec] trait MirrorEncoder:
 
   def iterator[T](t: T) = t.asInstanceOf[Product].productIterator
 
-  def encoderSum[T](s: Mirror.SumOf[T], elems: => Array[Encoder[?]]): Encoder.AsMap[T] =
+  def encoderSum[T](s: Mirror.SumOf[T], names: => Array[String], elems: => Array[Encoder[?]]): Encoder.AsMap[T] =
     new Encoder.AsMap[T]:
       def applyToMap(v: T): Fmt.MMap =
         val ord    = s.ordinal(v)
         val encode = elems(ord).asInstanceOf[Encoder[T]]
         val value  = encode(v)
-        Fmt.MMap.from(Fmt.fromString(ord.toString) -> value)
+        Fmt.MMap.from(Fmt.fromString(names(ord)) -> value)
 
   def encoderProduct[T](p: Mirror.ProductOf[T],
                         names: => Array[String],
@@ -57,6 +56,6 @@ private[codec] trait MirrorEncoder:
 
     inline m match
       case s: Mirror.SumOf[T] =>
-        encoderSum(s, elemInstances)
+        encoderSum(s, elemNames, elemInstances)
       case p: Mirror.ProductOf[T] =>
         encoderProduct(p, elemNames, elemInstances)
