@@ -27,7 +27,9 @@ lazy val mess = project
         scalafixOnCompile := true,
         semanticdbEnabled := true,
         semanticdbVersion := scalafixSemanticdb.revision,
-        fork              := true
+        fork              := true,
+        // JGit cannot resolve objects in git worktrees (where .git is a file), so fall back to the git CLI
+        com.github.sbt.git.SbtGit.GitKeys.useConsoleForROGit := (baseDirectory.value / ".git").isFile
       )
     )
   )
