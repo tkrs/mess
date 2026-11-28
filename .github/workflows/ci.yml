@@ -33,7 +33,7 @@ jobs:
       - uses: sbt/setup-sbt@v1
       - run: sbt ++${{ steps.scala-version.outputs.value }} coverage test coverageReport
       - run: sbt ++${{ steps.scala-version.outputs.value }} examples/run
-      - uses: codecov/codecov-action@v5
+      - uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: unittests
