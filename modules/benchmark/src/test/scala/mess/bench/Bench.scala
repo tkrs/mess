@@ -25,7 +25,6 @@ import org.openjdk.jmh.annotations.*
     "-XX:InitialCodeCacheSize=512m",
     "-XX:ReservedCodeCacheSize=512m",
     "-XX:+UseG1GC",
-    "-XX:-UseBiasedLocking",
     "-XX:+AlwaysPreTouch"
   )
 )
