@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/tkrs/mess/compare/v1.0.2...v2.0.0) (2026-11-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* Scala 3 sum types are now encoded as {"Name": ...} instead of {"0": ...}; integral decoders reject out-of-range and non-whole values instead of truncating; MMap.++ now prefers the right-hand side; MExtension requires size == value.length.
+
+### Bug Fixes
+
+* fix codec bugs uncovered by actually running property tests ([#539](https://github.com/tkrs/mess/issues/539)) ([3dc679d](https://github.com/tkrs/mess/commit/3dc679d941799fb161074ebf330ec1fb6f8d3435))
+
 ## [1.0.2](https://github.com/tkrs/mess/compare/v1.0.1...v1.0.2) (2025-06-15)
 
 
