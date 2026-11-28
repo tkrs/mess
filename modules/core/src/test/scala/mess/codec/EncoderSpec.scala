@@ -190,4 +190,28 @@ class EncoderSpec extends MsgpackHelper {
       encode(Map("a" -> Some(10), "b" -> None)) == Fmt.fromEntries(Fmt.fromString("a") -> Fmt.fromInt(10))
     )
   }
+
+  test("derived Encoder.AsMap returns an immutable MMap") {
+    val encode   = semiauto.derivedEncoder[Foo]
+    val expected = Fmt.fromEntries(
+      Fmt.fromString("int") -> Fmt.fromInt(1),
+      Fmt.fromString("str") -> Fmt.fromString("a"),
+      Fmt.fromString("bar") -> Fmt.fromEntries(Fmt.fromString("double") -> Fmt.fromDouble(0.5))
+    )
+
+    val base = encode.applyToMap(Foo(1, "a", Bar(0.5)))
+    assertEquals[Fmt, Fmt](base, expected)
+
+    // Reading the map must not freeze it: adding entries afterwards must still take effect.
+    val extra = Fmt.fromString("extra") -> Fmt.fromInt(2)
+    val added = encode.mapMap(m => if (m.get(Fmt.fromString("int")).isDefined) m + extra else m)
+    assertEquals(added.applyToMap(Foo(1, "a", Bar(0.5))).get(extra._1), Some(extra._2))
+
+    // `+` must not mutate the receiver.
+    val a = base + (Fmt.fromString("x") -> Fmt.fromInt(1))
+    val b = base + (Fmt.fromString("y") -> Fmt.fromInt(2))
+    assertEquals[Fmt, Fmt](base, expected)
+    assertEquals(a.get(Fmt.fromString("y")), None)
+    assertEquals(b.get(Fmt.fromString("x")), None)
+  }
 }

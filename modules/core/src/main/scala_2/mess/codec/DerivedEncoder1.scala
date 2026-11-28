@@ -4,6 +4,8 @@ import mess.Fmt
 import shapeless.*
 import shapeless.labelled.*
 
+import scala.collection.mutable
+
 private[codec] trait DerivedEncoder1 extends DerivedEncoder2 { self: DerivedEncoderOps =>
   implicit final def encodeGen[A, R](implicit
     gen: LabelledGeneric.Aux[A, R],
@@ -13,7 +15,9 @@ private[codec] trait DerivedEncoder1 extends DerivedEncoder2 { self: DerivedEnco
 
 private[codec] trait DerivedEncoder2 extends DerivedEncoder3 { self: DerivedEncoderOps =>
   implicit final val encodeHNil: DerivedEncoder[HNil] =
-    _ => Fmt.MMap.empty
+    new DerivedHListEncoder[HNil] {
+      override private[codec] def writeTo(a: HNil, builder: mutable.Builder[(Fmt, Fmt), Map[Fmt, Fmt]]): Unit = ()
+    }
 
   implicit final def encodeLabelledHList[K <: Symbol, H, T <: HList](implicit
     witK: Witness.Aux[K],
