@@ -25,6 +25,24 @@ class EncoderSpec extends MsgpackHelper {
     implicit val encode: Encoder[Qux] = semiauto.derivedEncoder[Qux]
   }
 
+  sealed trait Z
+
+  case class Z0(a: Int) extends Z
+
+  object Z0 {
+    implicit val encode: Encoder[Z0] = semiauto.derivedEncoder[Z0]
+  }
+
+  case class Z1(b: Int) extends Z
+
+  object Z1 {
+    implicit val encode: Encoder[Z1] = semiauto.derivedEncoder[Z1]
+  }
+
+  object Z {
+    implicit val encode: Encoder[Z] = semiauto.derivedEncoder[Z]
+  }
+
   private def check[A](name: String, tc: Seq[(A, Fmt)])(implicit encodeA: Encoder[A]) =
     test(name) {
       for ((p, expected) <- tc) {
@@ -214,4 +232,22 @@ class EncoderSpec extends MsgpackHelper {
     assertEquals(a.get(Fmt.fromString("y")), None)
     assertEquals(b.get(Fmt.fromString("x")), None)
   }
+
+  check(
+    "Encoder[Z] keys sum types by constructor name",
+    Seq[(Z, Fmt)](
+      (
+        Z0(1),
+        Fmt.fromEntries(
+          Fmt.fromString("Z0") -> Fmt.fromEntries(Fmt.fromString("a") -> Fmt.fromByte(1.toByte))
+        )
+      ),
+      (
+        Z1(2),
+        Fmt.fromEntries(
+          Fmt.fromString("Z1") -> Fmt.fromEntries(Fmt.fromString("b") -> Fmt.fromByte(2.toByte))
+        )
+      )
+    )
+  )
 }

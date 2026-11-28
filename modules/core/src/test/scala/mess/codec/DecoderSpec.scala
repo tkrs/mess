@@ -197,6 +197,12 @@ class DecoderSpec extends MsgpackHelper {
           (immutable.Seq.empty[Int], Fmt.unit)
         )
   )
+  test("Decoder[Set[A]] / Decoder[List[A]] / Decoder[Vector[A]] failure") {
+    val msg = Fmt.fromString("")
+    assertEquals(decode[Set[Int]](msg), Left(TypeMismatchError("Set", msg)))
+    assertEquals(decode[List[Int]](msg), Left(TypeMismatchError("List", msg)))
+    assertEquals(decode[Vector[Int]](msg), Left(TypeMismatchError("Vector", msg)))
+  }
   test("Decoder[immutable.Seq[A]] failure") {
     val msg = Fmt.fromString("")
     assertEquals(decode[immutable.Seq[Int]](msg), Left(TypeMismatchError("immutable.Seq", msg)))
@@ -319,7 +325,14 @@ class DecoderSpec extends MsgpackHelper {
       ("Int", Fmt.fromDouble(1.5), decode[Int](Fmt.fromDouble(1.5))),
       ("Long", Fmt.fromDouble(Double.NaN), decode[Long](Fmt.fromDouble(Double.NaN))),
       ("Long", Fmt.fromDouble(9.223372036854775807e18), decode[Long](Fmt.fromDouble(9.223372036854775807e18))),
-      ("BigInt", Fmt.fromFloat(Float.PositiveInfinity), decode[BigInt](Fmt.fromFloat(Float.PositiveInfinity)))
+      ("BigInt", Fmt.fromFloat(Float.PositiveInfinity), decode[BigInt](Fmt.fromFloat(Float.PositiveInfinity))),
+      ("Short", Fmt.fromInt(-32769), decode[Short](Fmt.fromInt(-32769))),
+      ("Int", Fmt.fromLong(Int.MinValue - 1L), decode[Int](Fmt.fromLong(Int.MinValue - 1L))),
+      ("Int", Fmt.fromBigInt(BigInt(2).pow(40)), decode[Int](Fmt.fromBigInt(BigInt(2).pow(40)))),
+      ("Byte", Fmt.fromFloat(1.5f), decode[Byte](Fmt.fromFloat(1.5f))),
+      ("Short", Fmt.fromFloat(1.5f), decode[Short](Fmt.fromFloat(1.5f))),
+      ("BigInt", Fmt.fromDouble(1.5), decode[BigInt](Fmt.fromDouble(1.5))),
+      ("BigInt", Fmt.fromFloat(1.5f), decode[BigInt](Fmt.fromFloat(1.5f)))
     )
     for ((name, msg, actual) <- cases)
       actual match {

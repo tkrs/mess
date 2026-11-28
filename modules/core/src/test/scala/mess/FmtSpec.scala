@@ -36,6 +36,8 @@ class FmtSpec extends FunSuite {
 
     assertEquals(Fmt.extension(1, Array[Byte](1, 2)), Fmt.extension(1, 2, Array[Byte](1, 2)))
     assertNotEquals(Fmt.extension(1, Array[Byte](1, 2)), Fmt.extension(2, Array[Byte](1, 2)))
+    assertEquals(Fmt.extension(1, Array[Byte](1, 2)).hashCode(), Fmt.extension(1, Array[Byte](1, 2)).hashCode())
+    assertNotEquals(Fmt.extension(1, Array[Byte](1, 2)), Fmt.extension(1, Array[Byte](1, 3)))
   }
 
   test("MExtension rejects a size that does not match the payload") {
